@@ -79,6 +79,11 @@ bool agnes_next_frame(agnes_t *agnes);
 
 agnes_color_t agnes_get_screen_pixel(const agnes_t *agnes, int x, int y);
 
+// Audio functions
+void agnes_set_audio_sample_rate(agnes_t *agnes, long sample_rate);
+int agnes_read_audio_samples(agnes_t *agnes, int16_t *buffer, int buffer_size);
+void agnes_end_audio_frame(agnes_t *agnes);
+
 #ifdef __cplusplus
 }
 #endif

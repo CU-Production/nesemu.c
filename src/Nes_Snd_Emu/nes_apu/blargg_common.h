@@ -38,6 +38,7 @@
 
 #elif defined (_MSC_VER)
 	// Microsoft Visual C++
+	#define BLARGG_COMPILER_HAS_NAMESPACE 1
 	#if _MSC_VER < 1100
 		#define BLARGG_COMPILER_HAS_BOOL 0
 	#endif

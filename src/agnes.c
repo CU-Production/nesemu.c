@@ -34,6 +34,8 @@ THE SOFTWARE.
 
 #include "agnes.h"
 
+#include "apu_wrapper.h"
+
 //-----------------------------------------------------------------------------
 // Headers
 //-----------------------------------------------------------------------------
@@ -256,6 +258,9 @@ typedef struct agnes {
     } mapper;
 
     mirroring_mode_t mirroring_mode;
+    
+    // APU
+    Simple_Apu_Wrapper* apu;
 } agnes_t;
 
 #endif /* agnes_types_h */
@@ -511,6 +516,14 @@ agnes_t* agnes_make(void) {
     }
     memset(agnes, 0, sizeof(*agnes));
     memset(agnes->ram, 0xff, sizeof(agnes->ram));
+    
+    // Create APU
+    agnes->apu = simple_apu_create();
+    if (!agnes->apu) {
+        free(agnes);
+        return NULL;
+    }
+    
     return agnes;
 }
 
@@ -626,6 +639,10 @@ bool agnes_next_frame(agnes_t *agnes) {
             break;
         }
     }
+    // End audio frame after each video frame (60 Hz)
+    if (agnes->apu) {
+        simple_apu_end_frame(agnes->apu);
+    }
     return true;
 }
 
@@ -636,7 +653,12 @@ agnes_color_t agnes_get_screen_pixel(const agnes_t *agnes, int x, int y) {
 }
 
 void agnes_destroy(agnes_t *agnes) {
-    free(agnes);
+    if (agnes) {
+        if (agnes->apu) {
+            simple_apu_destroy(agnes->apu);
+        }
+        free(agnes);
+    }
 }
 
 static uint8_t get_input_byte(const agnes_input_t* input) {
@@ -794,7 +816,10 @@ void cpu_write8(cpu_t *cpu, uint16_t addr, uint8_t val) {
             agnes->controllers[1].shift = agnes->controllers[1].state;
         }
     } else if (addr < 0x4018) { // apu and io
-
+        // APU registers (0x4000-0x4017, except 0x4014 and 0x4016)
+        if (agnes->apu && addr >= 0x4000 && addr <= 0x4017 && addr != 0x4014 && addr != 0x4016) {
+            simple_apu_write_register(agnes->apu, addr, val);
+        }
     } else if (addr < 0x4020) { // disabled
 
     } else {
@@ -812,8 +837,13 @@ uint8_t cpu_read8(cpu_t *cpu, uint16_t addr) {
         res = agnes->ram[addr & 0x7ff];
     } else if (addr < 0x4000) {
         res = ppu_read_register(&agnes->ppu, 0x2000 | (addr & 0x7));
+    } else if (addr == 0x4015) {
+        // APU status register
+        if (agnes->apu) {
+            res = simple_apu_read_status(agnes->apu);
+        }
     } else if (addr < 0x4016) {
-        // apu
+        // Other APU registers (write-only)
     } else if (addr < 0x4018) {
         int controller = addr & 0x1; // 0: 0x4016, 1: 0x4017
         if (agnes->controllers_latch) {
@@ -2580,4 +2610,49 @@ static void mapper4_set_offsets(mapper4_t *mapper) {
         }
     }
 }
+
+//-----------------------------------------------------------------------------
+// APU (Audio Processing Unit) Integration
+//-----------------------------------------------------------------------------
+
+// DMC memory read callback for APU
+static int dmc_read_callback(void* user_data, unsigned addr) {
+    agnes_t* agnes = (agnes_t*)user_data;
+    if (!agnes) {
+        return 0;
+    }
+    // Read from CPU memory space
+    return cpu_read8(&agnes->cpu, addr);
+}
+
+// Audio API functions
+void agnes_set_audio_sample_rate(agnes_t *agnes, long sample_rate) {
+    if (agnes && agnes->apu) {
+        simple_apu_set_sample_rate(agnes->apu, sample_rate);
+        // Set DMC reader callback
+        simple_apu_set_dmc_reader(agnes->apu, dmc_read_callback, agnes);
+    }
+}
+
+int agnes_read_audio_samples(agnes_t *agnes, int16_t *buffer, int buffer_size) {
+    if (!agnes || !agnes->apu || !buffer) {
+        return 0;
+    }
+    
+    long available = simple_apu_samples_avail(agnes->apu);
+    long to_read = (available < buffer_size) ? available : buffer_size;
+    
+    if (to_read > 0) {
+        return (int)simple_apu_read_samples(agnes->apu, buffer, to_read);
+    }
+    
+    return 0;
+}
+
+void agnes_end_audio_frame(agnes_t *agnes) {
+    if (agnes && agnes->apu) {
+        simple_apu_end_frame(agnes->apu);
+    }
+}
+
 //FILE_END

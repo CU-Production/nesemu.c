@@ -18,6 +18,7 @@ sg_image img = {0};
 
 agnes_t* nes;
 agnes_input_t controller1 = {0};
+static int16_t audio_sample_buffer[4096];
 static void audioCallback(float* buffer, int num_frames, int num_channels, void* user_data);
 static void* read_file(const char *filename, size_t *out_len);
 
@@ -27,10 +28,14 @@ void init() {
     desc.logger.func = slog_func;
     sg_setup(&desc);
 
+    // Initialize APU audio sample rate
+    agnes_set_audio_sample_rate(nes, 44100);
+    
     saudio_desc as_desc = {0};
     as_desc.logger.func = slog_func;
+    as_desc.sample_rate = 44100;
     as_desc.buffer_frames = 1024;
-    // as_desc.num_channels = 2;
+    as_desc.num_channels = 1;  // Mono audio
     as_desc.stream_userdata_cb = audioCallback;
     as_desc.user_data = nes;
     saudio_setup(&as_desc);
@@ -186,7 +191,7 @@ void input(const sapp_event* event) {
     }
 }
 
-#if WIN32
+#ifdef WIN32
 int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int cmdshow)
 #else
 int main(int argc, char **argv)
@@ -240,25 +245,33 @@ int main(int argc, char **argv)
 }
 
 static void audioCallback(float* buffer, int num_frames, int num_channels, void* user_data) {
-    // if (!nes) {
-    //     // Fill with silence if NES is not initialized
-    //     for (int i = 0; i < num_frames * num_channels; i++) {
-    //         buffer[i] = 0.0f;
-    //     }
-    //     return;
-    // }
-    //
-    // // Fill the audio buffer with samples from the APU
-    // for (int i = 0; i < num_frames; i++) {
-    //     float sample = agnes_get_audio_sample(nes);
-    //
-    //     // Write to all channels (mono or stereo)
-    //     for (int ch = 0; ch < num_channels; ch++) {
-    //         buffer[i * num_channels + ch] = sample;
-    //     }
-    // }
-    for (int i = 0; i < num_frames * num_channels; i++) {
-        buffer[i] = 0.0f;
+    agnes_t* nes = (agnes_t*)user_data;
+    
+    if (!nes) {
+        // Fill with silence if NES is not initialized
+        for (int i = 0; i < num_frames * num_channels; i++) {
+            buffer[i] = 0.0f;
+        }
+        return;
+    }
+    
+    // Read samples from APU
+    int samples_read = agnes_read_audio_samples(nes, audio_sample_buffer, num_frames);
+    
+    // Convert int16 samples to float and fill buffer
+    for (int i = 0; i < num_frames; i++) {
+        float sample;
+        if (i < samples_read) {
+            // Convert from int16 [-32768, 32767] to float [-1.0, 1.0]
+            sample = audio_sample_buffer[i] / 32768.0f;
+        } else {
+            sample = 0.0f;
+        }
+        
+        // Write to all channels (mono or stereo)
+        for (int ch = 0; ch < num_channels; ch++) {
+            buffer[i * num_channels + ch] = sample;
+        }
     }
 }
 
