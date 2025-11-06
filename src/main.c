@@ -240,22 +240,25 @@ int main(int argc, char **argv)
 }
 
 static void audioCallback(float* buffer, int num_frames, int num_channels, void* user_data) {
-    if (!nes) {
-        // Fill with silence if NES is not initialized
-        for (int i = 0; i < num_frames * num_channels; i++) {
-            buffer[i] = 0.0f;
-        }
-        return;
-    }
-    
-    // Fill the audio buffer with samples from the APU
-    for (int i = 0; i < num_frames; i++) {
-        float sample = agnes_get_audio_sample(nes);
-        
-        // Write to all channels (mono or stereo)
-        for (int ch = 0; ch < num_channels; ch++) {
-            buffer[i * num_channels + ch] = sample;
-        }
+    // if (!nes) {
+    //     // Fill with silence if NES is not initialized
+    //     for (int i = 0; i < num_frames * num_channels; i++) {
+    //         buffer[i] = 0.0f;
+    //     }
+    //     return;
+    // }
+    //
+    // // Fill the audio buffer with samples from the APU
+    // for (int i = 0; i < num_frames; i++) {
+    //     float sample = agnes_get_audio_sample(nes);
+    //
+    //     // Write to all channels (mono or stereo)
+    //     for (int ch = 0; ch < num_channels; ch++) {
+    //         buffer[i * num_channels + ch] = sample;
+    //     }
+    // }
+    for (int i = 0; i < num_frames * num_channels; i++) {
+        buffer[i] = 0.0f;
     }
 }
 
